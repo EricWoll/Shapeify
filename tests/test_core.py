@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 from shapeify.core import (
     ADDED, ALIGN_MODES, REMOVED, REORDERED, RESET, SELECTION, STATE, UPDATED,
@@ -564,8 +565,8 @@ class StorageTests(unittest.TestCase):
             for _ in range(2):                              # twice: must overwrite, not append
                 save_file(native, self.sample(), (300, 200))
                 save_file(legacy, self.sample(), (300, 200))
-            with open(native) as handle:
-                self.assertEqual(json.load(handle)["format"], "shapeify")
+            with open(native, "rb") as handle:
+                self.assertEqual(handle.read(4), b"SHPF")      # native files are binary now
             self.assertEqual(len(load_file(native).shapes), 2)
             self.assertEqual(load_file(native).size, (300, 200))
             with open(legacy) as handle:
@@ -613,3 +614,102 @@ class StorageTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BinaryFormatTests(unittest.TestCase):
+    def sample(self):
+        return [Shape(1, "rectangle", [1.5, 2.25, 100, 50.125], "#ff0000", "#000000", 0.1, "Sk\u00fdlight \u2603"),
+                Shape(2, "polygon", [0, 0, 10, 0, 12, 7, 5, 11, -3, 6], "#00ff00", "", 2.0, "", False, True),
+                Shape(3, "oval", [5, 5, 9, 9], "", "#123456", 24.0, "Hole")]
+
+    def test_roundtrip_is_exact(self):
+        from shapeify.core import dumps_binary, loads_binary
+        for compress in (True, False):
+            drawing = loads_binary(dumps_binary(self.sample(), (1920, 1080), compress))
+            self.assertEqual(drawing.size, (1920, 1080))
+            for a, b in zip(self.sample(), drawing.shapes):
+                self.assertEqual((a.kind, a.coords, a.fill, a.outline, a.stroke_width, a.name, a.visible, a.locked),
+                                 (b.kind, b.coords, b.fill, b.outline, b.stroke_width, b.name, b.visible, b.locked))
+
+    def test_smaller_than_json_and_empty_drawing(self):
+        from shapeify.core import dumps_binary, loads_binary
+        many = [Shape(i, "rectangle", [i, i, i + 5, i + 5], "#3b82f6", "", 2.0, f"Rectangle {i}") for i in range(500)]
+        self.assertLess(len(dumps_binary(many, (800, 600))) * 5, len(dumps_json(many, (800, 600))))
+        self.assertEqual(loads_binary(dumps_binary([], (10, 10))).shapes, [])
+
+    def test_old_formats_still_load_via_load_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            old_json = os.path.join(tmp, "old.shapeify")
+            with open(old_json, "w") as f:
+                f.write(dumps_json(self.sample(), (300, 200)))      # version-1 file
+            self.assertEqual(len(load_file(old_json).shapes), 3)
+            self.assertEqual(load_file(old_json).size, (300, 200))
+            self.assertEqual(len(load_file(DEMO).shapes), 29)         # legacy .txt
+
+    def test_extension_picks_format(self):
+        from shapeify.core.storage import MAGIC
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, check in (("a.shapeify", lambda b: b[:4] == MAGIC), ("a.json", lambda b: b[:1] == b"{"),
+                                ("a.txt", lambda b: b"|" in b), ("a.svg", lambda b: b.startswith(b"<svg"))):
+                path = os.path.join(tmp, name)
+                save_file(path, self.sample(), (300, 200))
+                with open(path, "rb") as f:
+                    self.assertTrue(check(f.read()), name)
+            self.assertEqual(load_file(os.path.join(tmp, "a.json")).shapes[1].locked, True)
+
+    def test_corrupt_files_are_reported_not_crashed(self):
+        import struct, zlib
+        from shapeify.core import dumps_binary, loads_bytes
+        good = dumps_binary(self.sample(), (100, 100))
+        flipped = bytearray(good); flipped[-3] ^= 0xFF
+        newer = bytearray(good); newer[4] = 99
+        def forge(payload, flags=0):       # valid checksum, hostile content
+            return b"SHPF" + bytes([2, flags]) + struct.pack("<I", zlib.crc32(payload)) + payload
+        bad = {
+            "truncated": good[:len(good) // 2], "flipped byte": bytes(flipped), "newer": bytes(newer),
+            "just magic": b"SHPF", "huge shape count": forge(struct.pack("<IIII", 10, 10, 4_000_000_000, 0)),
+            "huge string count": forge(struct.pack("<IIII", 10, 10, 0, 4_000_000_000)),
+            "bad size": forge(struct.pack("<IIII", 0, 10, 0, 0)),
+            "not zlib": forge(b"garbage", flags=1),
+            "bad kind": forge(struct.pack("<IIII", 5, 5, 1, 1) + struct.pack("<I", 0)
+                              + struct.pack("<BBIIIdI", 9, 1, 0, 0, 0, 1.0, 0)),
+            "coords past end": forge(struct.pack("<IIII", 5, 5, 1, 1) + struct.pack("<I", 0)
+                                     + struct.pack("<BBIIIdI", 0, 1, 0, 0, 0, 1.0, 1000)),
+            "string index out of range": forge(struct.pack("<IIII", 5, 5, 1, 0)
+                                               + struct.pack("<BBIIIdI", 0, 1, 7, 0, 0, 1.0, 4) + bytes(32)),
+        }
+        for label, data in bad.items():
+            with self.assertRaises(ShapeFileError, msg=label):
+                loads_bytes(data)
+
+    def test_decompression_bomb_is_refused(self):
+        import struct, zlib
+        from shapeify.core import loads_bytes, storage
+        payload = zlib.compress(bytes(2_000_000))
+        data = b"SHPF" + bytes([2, 1]) + struct.pack("<I", zlib.crc32(payload)) + payload
+        old, storage.MAX_PAYLOAD = storage.MAX_PAYLOAD, 1000
+        try:
+            with self.assertRaises(ShapeFileError):
+                loads_bytes(data)
+        finally:
+            storage.MAX_PAYLOAD = old
+
+    def test_failed_save_keeps_the_old_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "keep.shapeify")
+            save_file(path, self.sample(), (300, 200))
+            before = open(path, "rb").read()
+            with mock.patch("os.replace", side_effect=OSError("disk full")):
+                with self.assertRaises(OSError):
+                    save_file(path, [], (10, 10))
+            self.assertEqual(open(path, "rb").read(), before)
+            self.assertEqual(os.listdir(tmp), ["keep.shapeify"])     # no stray temp file
+
+    def test_svg_is_well_formed(self):
+        import xml.etree.ElementTree as ET
+        from shapeify.core import dumps_svg
+        shapes = self.sample() + [Shape(4, "oval", [0, 0, 4, 4], "#fff", "", 1.0, "A & <B>")]
+        root = ET.fromstring(dumps_svg(shapes, (300, 200), "#ffffff"))
+        tags = [child.tag.split("}")[1] for child in root]
+        self.assertEqual(tags, ["rect", "rect", "ellipse", "ellipse"])   # background + 3 visible shapes
+        self.assertEqual(root.get("width"), "300")

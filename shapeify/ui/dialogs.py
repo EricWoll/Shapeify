@@ -8,9 +8,10 @@ from typing import Optional
 
 from .widgets import ColorDialog, MessageDialog, NewDocumentDialog, StartDialog
 
-_SAVE_TYPES = [("Shapeify drawing", "*.shapeify"), ("Legacy text drawing", "*.txt")]
-_OPEN_TYPES = [("Drawings", "*.shapeify *.txt"), ("Shapeify drawing", "*.shapeify"),
+_SAVE_TYPES = [("Shapeify drawing", "*.shapeify"), ("Readable JSON", "*.json"),
                ("Legacy text drawing", "*.txt")]
+_OPEN_TYPES = [("Drawings", "*.shapeify *.json *.txt"), ("Shapeify drawing", "*.shapeify"),
+               ("Readable JSON", "*.json"), ("Legacy text drawing", "*.txt")]
 
 
 def ask_color(parent: tk.Misc, initial: Optional[str] = None) -> Optional[str]:
@@ -59,3 +60,9 @@ def ask_new_size(parent: tk.Misc, size=(1280, 720)):
 def ask_start(parent: tk.Misc, recent, size=(1280, 720)):
     """Start screen. ("new", (w, h)), ("open", path or None), or None."""
     return StartDialog(parent, recent, size).show()
+
+
+def ask_export_svg_path(parent: tk.Misc, initial_name: str = "drawing.svg") -> Optional[str]:
+    return filedialog.asksaveasfilename(
+        parent=parent, title="Export SVG", initialfile=initial_name,
+        filetypes=[("SVG image", "*.svg")], defaultextension=".svg") or None

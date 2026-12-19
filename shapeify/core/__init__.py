@@ -12,8 +12,8 @@ from .shapes import (
     SHAPE_KINDS, TRIANGLE, Shape, default_coords, shape_in_box,
 )
 from .storage import (
-    LEGACY_SIZE, Drawing, ShapeFileError, dumps_json, dumps_text, load_file,
-    loads, loads_json, loads_text, save_file,
+    LEGACY_SIZE, Drawing, ShapeFileError, dumps_binary, dumps_json, dumps_svg, dumps_text,
+    load_file, loads, loads_binary, loads_bytes, loads_json, loads_text, save_file,
 )
 
 __all__ = [
@@ -23,6 +23,6 @@ __all__ = [
     "TOOL_SELECT", "TOOL_ZOOM", "TOOLS", "VIEW_TOOLS", "Editor", "BOX_KINDS",
     "DEFAULT_FILL", "DEFAULT_STROKE_WIDTH", "OVAL", "POLYGON", "RECTANGLE",
     "SHAPE_KINDS", "TRIANGLE", "Shape", "default_coords", "shape_in_box",
-    "LEGACY_SIZE", "Drawing", "ShapeFileError", "dumps_json", "dumps_text",
-    "load_file", "loads", "loads_json", "loads_text", "save_file",
+    "LEGACY_SIZE", "Drawing", "ShapeFileError", "dumps_binary", "dumps_json", "dumps_svg", "dumps_text",
+    "load_file", "loads", "loads_binary", "loads_bytes", "loads_json", "loads_text", "save_file",
 ]

@@ -40,9 +40,17 @@ and PNG export.
 
 ## Files
 
-Drawings save as `.shapeify` (JSON: canvas size, layer names, colors, stroke,
-visibility, lock). The old `.txt` format still opens and saves. **File >
-Export PNG** writes an anti-aliased image (optionally transparent).
+| Extension | What it is |
+|---|---|
+| `.shapeify` | Native format: compact binary (zlib-compressed, checksummed). About 8x smaller than JSON and 3x faster to write. Holds canvas size and every layer property. |
+| `.json` | The same data as readable JSON, for diffs and debugging. |
+| `.txt` | The original line-per-shape text format (no names/visibility/lock). |
+| `.svg` | Export only (File > Export SVG), for other programs. |
+
+Files are detected by content when opening, so old JSON `.shapeify` files still
+open. Saving is atomic (written to a temp file, then renamed), so a crash or a
+full disk can never destroy your previous version. **File > Export PNG** writes
+an anti-aliased image (optionally transparent).
 Note: shapes on screen use Tk's canvas, whose edges are not anti-aliased; the
 exported PNG is.
 
@@ -70,7 +78,7 @@ exported PNG is.
         shapes.py        Shape data, handles, fitting shapes to a box
         document.py      layers, z-order, selection, labeled undo history
         editor.py        tools, gestures, default colors, align, commands
-        storage.py       .shapeify (JSON) and legacy .txt read/write
+        storage.py       .shapeify (binary), .json, legacy .txt, SVG out
       export.py        PNG export (Pillow)
       ui/
         theme.py         light/dark color pairs

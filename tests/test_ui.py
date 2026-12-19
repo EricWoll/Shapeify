@@ -254,6 +254,14 @@ class AppTest(unittest.TestCase):
                 self.app.export_png(True)
             self.assertTrue(os.path.getsize(path) > 0)
 
+    def test_export_svg(self):
+        self.draw("rectangle")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "x.svg")
+            with mock.patch.object(dialogs, "ask_export_svg_path", lambda *a, **k: path):
+                self.app.export_svg()
+            self.assertIn("<rect", open(path).read())
+
     def test_theme_toggle_view_toggles(self):
         self.app.toggle_theme(); self.pump()
         self.assertFalse(theme.is_dark())

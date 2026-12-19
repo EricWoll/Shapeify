@@ -122,6 +122,7 @@ class ShapeifyApp:
                 SEP,
                 item("Export PNG...", lambda: self.export_png(False), "", ()),
                 item("Export PNG (transparent)...", lambda: self.export_png(True)),
+                item("Export SVG...", self.export_svg),
                 SEP,
                 item("Exit", self.quit, "Ctrl+Q", ("<Control-q>",)),
             ],
@@ -679,6 +680,18 @@ class ShapeifyApp:
             return
         try:
             export.export_png(path, self.document.shapes, self.document.size, 1.0, transparent)
+        except OSError as error:
+            dialogs.show_error(self.root, "Could not export", str(error))
+            return
+        self.status.flash(f"Exported {os.path.basename(path)}")
+
+    def export_svg(self) -> None:
+        stem = os.path.splitext(self.display_name)[0]
+        path = dialogs.ask_export_svg_path(self.root, stem + ".svg")
+        if not path:
+            return
+        try:
+            save_file(path, self.document.shapes, self.document.size)   # the .svg extension picks SVG
         except OSError as error:
             dialogs.show_error(self.root, "Could not export", str(error))
             return
