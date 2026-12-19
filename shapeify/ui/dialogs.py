@@ -6,7 +6,7 @@ import tkinter as tk
 from tkinter import filedialog
 from typing import Optional
 
-from .widgets import ColorDialog, MessageDialog, NewDocumentDialog
+from .widgets import ColorDialog, MessageDialog, NewDocumentDialog, StartDialog
 
 _SAVE_TYPES = [("Shapeify drawing", "*.shapeify"), ("Legacy text drawing", "*.txt")]
 _OPEN_TYPES = [("Drawings", "*.shapeify *.txt"), ("Shapeify drawing", "*.shapeify"),
@@ -54,3 +54,8 @@ def ask_export_path(parent: tk.Misc, initial_name: str = "drawing.png") -> Optio
 def ask_new_size(parent: tk.Misc, size=(1280, 720)):
     """(width, height) or None."""
     return NewDocumentDialog(parent, size).show()
+
+
+def ask_start(parent: tk.Misc, recent, size=(1280, 720)):
+    """Start screen. ("new", (w, h)), ("open", path or None), or None."""
+    return StartDialog(parent, recent, size).show()

@@ -181,8 +181,8 @@ class NewDocumentDialog(ModalDialog):
         self._preset.pack(fill="x", padx=24)
         row = ctk.CTkFrame(self, fg_color="transparent")
         row.pack(fill="x", padx=24, pady=16)
-        self._w, self._h = tk.StringVar(value=str(size[0])), tk.StringVar(value=str(size[1]))
-        for text, var in (("Width", self._w), ("Height", self._h)):
+        self._wvar, self._hvar = tk.StringVar(value=str(size[0])), tk.StringVar(value=str(size[1]))
+        for text, var in (("Width", self._wvar), ("Height", self._hvar)):
             col = ctk.CTkFrame(row, fg_color="transparent")
             col.pack(side="left", expand=True, fill="x", padx=(0, 10))
             ctk.CTkLabel(col, text=text + " (px)", anchor="w",
@@ -201,14 +201,14 @@ class NewDocumentDialog(ModalDialog):
     def _on_preset(self, name: str) -> None:
         for label, w, h in PRESETS:
             if label == name:
-                self._w.set(str(w))
-                self._h.set(str(h))
+                self._wvar.set(str(w))
+                self._hvar.set(str(h))
 
     def finish(self, result) -> None:
         if result == "ok":
             from ...core.storage import MAX_SIZE
             try:
-                w, h = int(self._w.get()), int(self._h.get())
+                w, h = int(self._wvar.get()), int(self._hvar.get())
             except ValueError:
                 self._error.configure(text="Enter whole numbers.")
                 return
@@ -217,3 +217,97 @@ class NewDocumentDialog(ModalDialog):
                 return
             result = (w, h)
         super().finish(result)
+
+
+class StartDialog(ModalDialog):
+    """The start screen (like Photoshop / Krita): create a new document, open a
+    file, or pick a recent one. Result: ("new", (w, h)), ("open", path or None)
+    where None means "show the file browser", or None to just start empty."""
+
+    def __init__(self, parent: tk.Misc, recent: Sequence[str], size=(1280, 720)) -> None:
+        super().__init__(parent, "Welcome to Shapeify", 760, 470)
+        import os
+        small = ctk.CTkFont(size=12)
+        muted = theme.color("muted")
+        self.grid_columnconfigure(0, weight=1)
+        self.grid_columnconfigure(2, weight=1)
+        self.grid_rowconfigure(0, weight=1)
+
+        left = ctk.CTkFrame(self, fg_color="transparent")
+        left.grid(row=0, column=0, sticky="nsew", padx=(24, 12), pady=20)
+        ctk.CTkLabel(left, text="Create new", anchor="w",
+                     font=ctk.CTkFont(size=18, weight="bold"), text_color=theme.color("text")).pack(fill="x")
+        ctk.CTkLabel(left, text="Preset", anchor="w", font=small, text_color=muted).pack(fill="x", pady=(16, 2))
+        self._preset = ctk.CTkOptionMenu(left, values=[p[0] for p in PRESETS] + ["Custom"],
+                                         command=self._on_preset, fg_color=theme.color("well"),
+                                         button_color=theme.color("active"), text_color=theme.color("text"))
+        self._preset.pack(fill="x")
+        row = ctk.CTkFrame(left, fg_color="transparent")
+        row.pack(fill="x", pady=14)
+        self._wvar, self._hvar = tk.StringVar(value=str(size[0])), tk.StringVar(value=str(size[1]))
+        for text, var in (("Width (px)", self._wvar), ("Height (px)", self._hvar)):
+            col = ctk.CTkFrame(row, fg_color="transparent")
+            col.pack(side="left", expand=True, fill="x", padx=(0, 8))
+            ctk.CTkLabel(col, text=text, anchor="w", font=small, text_color=muted).pack(fill="x")
+            entry = ctk.CTkEntry(col, textvariable=var, fg_color=theme.color("well"),
+                                 border_color=theme.color("border"))
+            entry.pack(fill="x")
+            entry.bind("<Key>", lambda e: self._preset.set("Custom"), add="+")
+            entry.bind("<Return>", lambda e: self.finish("create"))
+        self._error = ctk.CTkLabel(left, text="", anchor="w", font=small, text_color=theme.color("danger"))
+        self._error.pack(fill="x")
+        ctk.CTkButton(left, text="Create", height=36, corner_radius=8, fg_color=theme.color("accent"),
+                      hover_color=theme.color("accent_hover"), text_color=theme.ON_ACCENT,
+                      command=lambda: self.finish("create")).pack(fill="x", pady=(8, 0))
+        self._preset.set("Custom")
+        for name, w, h in PRESETS:
+            if (w, h) == tuple(size):
+                self._preset.set(name)
+
+        ctk.CTkFrame(self, width=1, fg_color=theme.color("border")).grid(row=0, column=1, sticky="ns", pady=20)
+
+        right = ctk.CTkFrame(self, fg_color="transparent")
+        right.grid(row=0, column=2, sticky="nsew", padx=(12, 24), pady=20)
+        ctk.CTkLabel(right, text="Open", anchor="w", font=ctk.CTkFont(size=18, weight="bold"),
+                     text_color=theme.color("text")).pack(fill="x")
+        ctk.CTkButton(right, text="Open file...", height=36, corner_radius=8, fg_color="transparent",
+                      hover_color=theme.color("hover"), text_color=theme.color("text"), border_width=1,
+                      border_color=theme.color("border"),
+                      command=lambda: self.finish(("open", None))).pack(fill="x", pady=(16, 14))
+        ctk.CTkLabel(right, text="Recent", anchor="w", font=small, text_color=muted).pack(fill="x")
+        box = ctk.CTkScrollableFrame(right, fg_color=theme.color("well"), corner_radius=6)
+        box.pack(fill="both", expand=True, pady=(4, 0))
+        if not recent:
+            ctk.CTkLabel(box, text="No recent files yet.", text_color=muted, font=small).pack(pady=16)
+        for path in recent:
+            ctk.CTkButton(box, text=os.path.basename(path) + "\n" + _short_dir(os.path.dirname(path)),
+                          anchor="w", height=44, corner_radius=4, fg_color="transparent",
+                          hover_color=theme.color("hover"), text_color=theme.color("text"),
+                          font=small, command=lambda p=path: self.finish(("open", p))).pack(fill="x")
+        ctk.CTkButton(self, text="Start with an empty canvas", fg_color="transparent", width=0,
+                      hover_color=theme.color("hover"), text_color=muted, font=small,
+                      command=self.cancel).grid(row=1, column=0, columnspan=3, pady=(0, 14))
+
+    def _on_preset(self, name: str) -> None:
+        for label, w, h in PRESETS:
+            if label == name:
+                self._wvar.set(str(w))
+                self._hvar.set(str(h))
+
+    def finish(self, result) -> None:
+        if result == "create":
+            from ...core.storage import MAX_SIZE
+            try:
+                w, h = int(self._wvar.get()), int(self._hvar.get())
+            except ValueError:
+                self._error.configure(text="Enter whole numbers.")
+                return
+            if not (1 <= w <= MAX_SIZE and 1 <= h <= MAX_SIZE):
+                self._error.configure(text=f"Sizes must be between 1 and {MAX_SIZE}.")
+                return
+            result = ("new", (w, h))
+        super().finish(result)
+
+
+def _short_dir(directory: str, limit: int = 38) -> str:
+    return directory if len(directory) <= limit else "\u2026" + directory[-(limit - 1):]

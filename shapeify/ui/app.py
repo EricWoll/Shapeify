@@ -15,7 +15,7 @@ from ..core import (
     ADDED, REMOVED, REORDERED, RESET, SELECTION, STATE, STYLE, TOOL, UPDATED,
     VIEW_TOOLS, Change, Editor, ShapeFileError, SHAPE_KINDS, load_file, save_file,
 )
-from .. import export
+from .. import export, recent
 from . import dialogs, theme
 from .icons import Icons
 from .widgets import (
@@ -115,6 +115,7 @@ class ShapeifyApp:
             "File": [
                 item("New...", self.new, "Ctrl+N", ("<Control-n>",)),
                 item("Open...", self.open, "Ctrl+O", ("<Control-o>",)),
+                item("Start Screen...", self.show_start_screen),
                 SEP,
                 item("Save", self.save, "Ctrl+S", ("<Control-s>",)),
                 item("Save As...", self.save_as, "Ctrl+Shift+S", ("<Control-Shift-S>", "<Control-Shift-s>")),
@@ -600,6 +601,27 @@ class ShapeifyApp:
         self.path = None
         self._refresh_all()
 
+    def show_start_screen(self) -> None:
+        """Start screen: new document, open a file or a recent one. Closing it
+        keeps the empty default canvas."""
+        if self.document.shapes or self.document.modified:
+            return
+        choice = dialogs.ask_start(self.root, recent.load(), self.document.size)
+        if choice is None:
+            return
+        kind, value = choice
+        if kind == "new":
+            if tuple(value) != tuple(self.document.size):
+                self.editor.new_drawing(value)
+                self.canvas.fit()
+                self._refresh_all()
+        elif value:
+            self.open_path(value)
+        else:
+            path = dialogs.ask_open_path(self.root)
+            if path:
+                self.open_path(path)
+
     def open(self) -> None:
         if not self._confirm_discard():
             return
@@ -616,6 +638,7 @@ class ShapeifyApp:
         self.document.load(drawing.shapes, drawing.size, label=f"Open {os.path.basename(path)}")
         self.path = path
         self.canvas.fit()
+        recent.add(path)
         self._refresh_all()
         self.status.flash(f"Opened {os.path.basename(path)}")
         return True
@@ -637,6 +660,7 @@ class ShapeifyApp:
             return False
         self.path = path
         self.document.mark_saved()
+        recent.add(path)
         self._refresh_all()
         self.status.flash(f"Saved {os.path.basename(path)}")
         return True

@@ -189,6 +189,49 @@ class AppTest(unittest.TestCase):
         self.assertEqual(self.d.size, (640, 480))
         self.assertEqual(self.c.artboard, (640, 480))
 
+    def test_start_screen_new_open_recent_and_cancel(self):
+        with mock.patch.object(dialogs, "ask_start", lambda *a, **k: ("new", (1024, 768))):
+            self.app.show_start_screen()
+        self.assertEqual(self.d.size, (1024, 768))
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(os.environ, {"SHAPEIFY_CONFIG_DIR": tmp}):
+                with mock.patch.object(dialogs, "ask_start", lambda *a, **k: ("open", DEMO)):
+                    self.app.show_start_screen()
+                self.assertEqual(len(self.d.shapes), 29)
+                from shapeify import recent
+                self.assertEqual(recent.load(), [os.path.abspath(DEMO)])
+        with mock.patch.object(dialogs, "ask_start", side_effect=AssertionError):
+            self.app.show_start_screen()       # drawing already open: never asks
+
+    def test_real_dialogs_build_and_return_values(self):
+        from shapeify.ui.widgets import NewDocumentDialog, StartDialog
+        for make, expect in ((lambda: StartDialog(self.app.root, [DEMO]), ("new", (800, 600))),
+                             (lambda: NewDocumentDialog(self.app.root), (800, 600))):
+            dlg = make()
+            dlg._wvar.set("800"); dlg._hvar.set("600")
+            dlg.after(100, lambda d=dlg: d.finish("create" if hasattr(d, "_error") and isinstance(d, StartDialog) else "ok"))
+            self.assertEqual(dlg.show(), expect)
+        dlg = StartDialog(self.app.root, [DEMO])
+        dlg._wvar.set("abc")
+        dlg.after(100, lambda: (dlg.finish("create"), dlg.after(50, lambda: dlg.finish(("open", DEMO)))))
+        self.assertEqual(dlg.show(), ("open", DEMO))
+
+    def test_start_screen_cancel_keeps_default(self):
+        with mock.patch.object(dialogs, "ask_start", lambda *a, **k: None):
+            self.app.show_start_screen()
+        self.assertEqual(self.d.size, (1280, 720))
+
+    def test_recent_list_order_and_missing_files(self):
+        from shapeify import recent
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"SHAPEIFY_CONFIG_DIR": tmp}):
+            a, b = os.path.join(tmp, "a.txt"), os.path.join(tmp, "b.txt")
+            for p in (a, b):
+                open(p, "w").close()
+            recent.add(a); recent.add(b); recent.add(a)
+            self.assertEqual(recent.load(), [a, b])
+            os.remove(b)
+            self.assertEqual(recent.load(), [a])
+
     def test_unsaved_changes_prompt_cancels_new(self):
         self.draw("rectangle")
         with mock.patch.object(dialogs, "ask_save_changes", lambda *a, **k: None):

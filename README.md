@@ -7,7 +7,11 @@ Pillow. Dark by default, with a light option (View > Light Interface).
 ## Install and run
 
     pip install -r requirements.txt     # customtkinter + pillow
-    python main.py                      # or: python -m shapeify
+    python main.py                      # or: python -m shapeify [file]
+
+On launch a start screen offers a new canvas (presets or custom size), Open, and
+recent files (also File > Start Screen). Pass a file to skip it:
+`python -m shapeify drawing.shapeify`.
 
 Needs Python 3.9+ with tkinter. On some Linux distributions tkinter is a
 separate package (`python3-tk`), and a system-packaged Pillow may need
