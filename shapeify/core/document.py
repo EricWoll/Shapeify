@@ -40,10 +40,17 @@ class Document:
     ``set_box``) do not, because one gesture makes many of them; whoever drives
     the gesture calls :meth:`checkpoint` once first. Every step has a label,
     which is what a History panel shows.
+
+    Performance: a Shape in the document is never mutated once it is stored;
+    every edit swaps in a modified copy. That lets undo snapshots share the
+    shapes they have in common (a snapshot is just a tuple of references), so
+    a step costs O(layers) pointer copies instead of copying every shape, and
+    unchanged shapes can be recognised by identity.
     """
 
     def __init__(self, size: Size = DEFAULT_DOC_SIZE) -> None:
         self._shapes: List[Shape] = []
+        self._by_id: Dict[int, Shape] = {}
         self._size: Size = size
         self._next_id = 1
         self._selected_id: Optional[int] = None
@@ -80,7 +87,11 @@ class Document:
         return tuple(self._shapes)
 
     def get(self, shape_id: int) -> Shape:
-        return self._shapes[self._index(shape_id)]
+        """The shape with this id. Treat it as read-only: use the edit methods."""
+        try:
+            return self._by_id[shape_id]
+        except KeyError:
+            raise KeyError(f"no shape with id {shape_id}") from None
 
     def index_of(self, shape_id: int) -> int:
         """Position in the z-order (0 = bottom)."""
@@ -100,10 +111,17 @@ class Document:
         return self._modified
 
     def _index(self, shape_id: int) -> int:
-        for i, shape in enumerate(self._shapes):
-            if shape.id == shape_id:
+        # Search from the top: recently added / edited shapes are the usual targets.
+        shapes = self._shapes
+        for i in range(len(shapes) - 1, -1, -1):
+            if shapes[i].id == shape_id:
                 return i
         raise KeyError(f"no shape with id {shape_id}")
+
+    def _swap(self, shape_id: int, new: Shape) -> None:
+        """Replace a stored shape by an edited copy (never mutate in place)."""
+        self._shapes[self._index(shape_id)] = new
+        self._by_id[shape_id] = new
 
     # -- undo / redo / history ---------------------------------------------
     @property
@@ -179,12 +197,13 @@ class Document:
         return True
 
     def _snapshot(self) -> _Snapshot:
-        return tuple(s.copy() for s in self._shapes), self._selected_id
+        return tuple(self._shapes), self._selected_id
 
     def _apply(self, snapshot: _Snapshot) -> None:
         shapes, selected = snapshot
-        self._shapes = [s.copy() for s in shapes]
-        self._selected_id = selected if any(s.id == selected for s in shapes) else None
+        self._shapes = list(shapes)
+        self._by_id = {s.id: s for s in shapes}
+        self._selected_id = selected if selected in self._by_id else None
         self._last_tag = None
 
     # -- adding / removing -------------------------------------------------
@@ -211,6 +230,7 @@ class Document:
         if not shape.name:
             shape.name = self._new_name(shape.kind)
         self._shapes.append(shape)
+        self._by_id[shape.id] = shape
         self._emit(ADDED, shape.id)
         return shape
 
@@ -224,6 +244,7 @@ class Document:
     def remove(self, shape_id: int) -> None:
         self.checkpoint("Delete Layer")
         self._shapes.pop(self._index(shape_id))
+        del self._by_id[shape_id]
         was_selected = self._selected_id == shape_id
         if was_selected:
             self._selected_id = None
@@ -241,6 +262,7 @@ class Document:
             if not shape.name:
                 shape.name = self._new_name(shape.kind)
         self._shapes = loaded
+        self._by_id = {s.id: s for s in loaded}
         if size is not None:
             self._size = (int(size[0]), int(size[1]))
         self._selected_id = None
@@ -262,25 +284,29 @@ class Document:
 
     # -- selection ---------------------------------------------------------
     def select(self, shape_id: Optional[int]) -> None:
-        if shape_id is not None:
-            self._index(shape_id)  # validate
+        if shape_id is not None and shape_id not in self._by_id:
+            raise KeyError(f"no shape with id {shape_id}")
         if shape_id != self._selected_id:
             self._selected_id = shape_id
             self._emit(SELECTION, shape_id)
 
     # -- continuous edits (caller calls checkpoint() once per gesture) ------
     def move(self, shape_id: int, dx: float, dy: float) -> None:
-        self.get(shape_id).move(dx, dy)
+        new = self.get(shape_id).copy()
+        new.move(dx, dy)
+        self._swap(shape_id, new)
         self._emit(UPDATED, shape_id)
 
     def drag_handle(self, shape_id: int, index: int, x: float, y: float) -> None:
-        self.get(shape_id).drag_handle(index, x, y)
+        new = self.get(shape_id).copy()
+        new.drag_handle(index, x, y)
+        self._swap(shape_id, new)
         self._emit(UPDATED, shape_id)
 
     def set_box(self, shape_id: int, x1: float, y1: float, x2: float, y2: float) -> None:
         """Refit a shape to the box between two corners."""
         shape = self.get(shape_id)
-        shape.coords = shape_in_box(shape.kind, x1, y1, x2, y2)
+        self._swap(shape_id, shape.copy(coords=shape_in_box(shape.kind, x1, y1, x2, y2)))
         self._emit(UPDATED, shape_id)
 
     # -- discrete edits ----------------------------------------------------
@@ -289,7 +315,7 @@ class Document:
         if getattr(shape, attr) == value:
             return
         self.checkpoint(label, f"{attr}{shape_id}" if merge else None)
-        setattr(shape, attr, value)
+        self._swap(shape_id, shape.copy(**{attr: value}))
         self._emit(UPDATED, shape_id)
 
     def set_fill(self, shape_id: int, color: str, merge: bool = False) -> None:
@@ -322,7 +348,9 @@ class Document:
         if (x, y, x + w, y + h) == before:
             return
         self.checkpoint(label)
-        shape.set_bbox(x, y, x + w, y + h)
+        new = shape.copy()
+        new.set_bbox(x, y, x + w, y + h)
+        self._swap(shape_id, new)
         self._emit(UPDATED, shape_id)
 
     # -- z-order -----------------------------------------------------------

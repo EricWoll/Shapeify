@@ -14,13 +14,21 @@ ROW_H = 34
 
 
 class _List(tk.Canvas):
-    """Vertical list of fixed-height rows in a scrollable canvas. Redraws are
-    coalesced so a burst of document changes draws once."""
+    """Vertical list of fixed-height rows in a scrollable canvas.
+
+    Redraws are coalesced (a burst of document changes draws once) and
+    virtualised: only the rows in view, plus a small margin, are drawn, so the
+    cost does not grow with the number of layers. Scrolling redraws the
+    visible window.
+    """
+
+    OVERSCAN = 3
 
     def __init__(self, master) -> None:
         super().__init__(master, highlightthickness=0, bd=0)
         self._job: Optional[str] = None
         self.rows = 0
+        self._drawing = False
         self.bind("<Configure>", lambda e: self.schedule())
         self.bind("<MouseWheel>", self._wheel)
         self.bind("<Button-4>", lambda e: self._wheel(e, 120))
@@ -41,7 +49,35 @@ class _List(tk.Canvas):
 
     def _run(self) -> None:
         self._job = None
-        self.redraw()
+        self._drawing = True
+        try:
+            self.redraw()
+        finally:
+            self._drawing = False
+
+    # Any scroll changes which rows are visible.
+    def yview(self, *args):
+        result = super().yview(*args)
+        if args and not self._drawing:
+            self.schedule()
+        return result
+
+    def yview_moveto(self, fraction):
+        super().yview_moveto(fraction)
+        if not self._drawing:
+            self.schedule()
+
+    def yview_scroll(self, number, what):
+        super().yview_scroll(number, what)
+        if not self._drawing:
+            self.schedule()
+
+    def visible_rows(self):
+        """(first, last_exclusive) rows to draw. Call after the scroll region is set."""
+        top = self.canvasy(0)
+        first = max(0, int(top // ROW_H) - self.OVERSCAN)
+        last = min(self.rows, int((top + self.winfo_height()) // ROW_H) + 1 + self.OVERSCAN)
+        return first, last
 
     def redraw(self) -> None:  # pragma: no cover - overridden
         pass
@@ -106,13 +142,21 @@ class LayersList(_List):
         self._photos = []
         self.configure(bg=theme.resolve("well"))
         width = max(self.winfo_width(), 100)
+        self._finish_layout()
+        if self._reveal_selected:
+            self._reveal_selected = False
+            for row, item in enumerate(self._items):
+                if item[0] == self.selected:
+                    self.reveal(row)
+        first, last = self.visible_rows()
         sel, hover = theme.resolve("accent"), theme.resolve("hover")
         text, muted, line = theme.resolve("text"), theme.resolve("muted"), theme.resolve("border")
         font = theme.font(10)
         if not self._items:
             self.create_text(width / 2, 40, text="No layers yet.\nPick a shape tool and drag\non the canvas.",
                              fill=muted, font=font, justify="center")
-        for row, (sid, name, kind, fill, visible, locked) in enumerate(self._items):
+        for row in range(first, last):
+            sid, name, kind, fill, visible, locked = self._items[row]
             y = row * ROW_H
             on = sid == self.selected
             if on:
@@ -129,12 +173,6 @@ class LayersList(_List):
             self._thumb(kind, tx, ty, fill, visible)
             self.create_text(tx + self.THUMB + 10, ty, text=name, anchor="w", fill=fg, font=font)
             self.create_line(0, y + ROW_H - 1, width, y + ROW_H - 1, fill=line)
-        self._finish_layout()
-        if self._reveal_selected:
-            self._reveal_selected = False
-            for row, item in enumerate(self._items):
-                if item[0] == self.selected:
-                    self.reveal(row)
 
     def _thumb(self, kind: str, x: int, y: float, fill: str, visible: bool) -> None:
         t = self.THUMB
@@ -239,12 +277,14 @@ class HistoryList(_List):
         super().__init__(master)
         self._labels: Sequence[str] = ()
         self._current = 0
+        self._reveal_current = False
         self.on_jump: Callable[[int], None] = lambda i: None
         self.bind("<Button-1>", self._click)
 
     def set_history(self, labels: Sequence[str], current: int) -> None:
         self._labels, self._current = list(labels), current
         self.rows = len(self._labels)
+        self._reveal_current = True
         self.schedule()
 
     def redraw(self) -> None:
@@ -252,7 +292,13 @@ class HistoryList(_List):
         self.configure(bg=theme.resolve("well"))
         width = max(self.winfo_width(), 100)
         font = theme.font(11)
-        for i, label in enumerate(self._labels):
+        self._finish_layout()
+        if self._reveal_current:
+            self._reveal_current = False
+            self.reveal(self._current)
+        first, last = self.visible_rows()
+        for i in range(first, last):
+            label = self._labels[i]
             y = i * ROW_H
             on = i == self._current
             future = i > self._current
@@ -262,8 +308,6 @@ class HistoryList(_List):
             self.create_text(14, y + ROW_H / 2, text=label, anchor="w", fill=color,
                              font=font)
             self.create_line(0, y + ROW_H - 1, width, y + ROW_H - 1, fill=theme.resolve("border"))
-        self._finish_layout()
-        self.reveal(self._current)
 
     def _click(self, event) -> None:
         row = self.row_at(event.y)

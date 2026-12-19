@@ -89,6 +89,8 @@ class ShapeifyApp:
         self.panels_hidden = False
         self._space = False
         self._refresh_job: Optional[str] = None
+        self._drawn: Dict[int, object] = {}     # shape id -> the Shape object last drawn
+        self._order: List[int] = []
 
         self._build_menus()
         self._build_layout()
@@ -365,15 +367,29 @@ class ShapeifyApp:
 
     # -- document -> views -------------------------------------------------------
     def _draw_shape(self, shape) -> None:
+        self._drawn[shape.id] = shape
         self.canvas.draw(shape.id, shape.kind, shape.coords, shape.fill, shape.outline,
                          shape.stroke_width, shape.visible, shape.locked)
 
     def _rebuild_canvas(self) -> None:
-        c = self.canvas
-        c.clear_shapes()
-        c.set_artboard(*self.document.size)
-        for shape in self.document.shapes:
-            self._draw_shape(shape)
+        """Bring the canvas in line with the document, touching only what
+        differs. Shapes are never mutated in place, so an unchanged shape is the
+        very same object we drew last time; undo/redo of one small edit in a
+        large drawing therefore redraws one item, not all of them."""
+        c, d = self.canvas, self.document
+        if tuple(c.artboard) != tuple(d.size):
+            c.set_artboard(*d.size)
+        current = {s.id: s for s in d.shapes}
+        for shape_id in [i for i in self._drawn if i not in current]:
+            c.erase(shape_id)
+            del self._drawn[shape_id]
+        for shape in d.shapes:
+            if self._drawn.get(shape.id) is not shape:
+                self._draw_shape(shape)
+        order = [s.id for s in d.shapes]
+        if order != self._order:
+            c.restack(order)
+            self._order = order
         self._update_overlay()
 
     def _update_overlay(self) -> None:
@@ -390,13 +406,18 @@ class ShapeifyApp:
             self._rebuild_canvas()
         elif k in (ADDED, UPDATED) and change.shape_id is not None:
             self._draw_shape(d.get(change.shape_id))
+            if k == ADDED:
+                self._order.append(change.shape_id)
             if change.shape_id == d.selected_id:
                 self._update_overlay()
         elif k == REMOVED and change.shape_id is not None:
             self.canvas.erase(change.shape_id)
+            self._drawn.pop(change.shape_id, None)
+            self._order = [s.id for s in d.shapes]
             self._update_overlay()
         elif k == REORDERED:
-            self.canvas.restack(s.id for s in d.shapes)
+            self._order = [s.id for s in d.shapes]
+            self.canvas.restack(self._order)
         elif k == SELECTION:
             self._update_overlay()
         self._schedule_refresh()
@@ -575,6 +596,7 @@ class ShapeifyApp:
         if size is None:
             return
         self.editor.new_drawing(size)
+        self.canvas.fit()
         self.path = None
         self._refresh_all()
 
@@ -593,6 +615,7 @@ class ShapeifyApp:
             return False
         self.document.load(drawing.shapes, drawing.size, label=f"Open {os.path.basename(path)}")
         self.path = path
+        self.canvas.fit()
         self._refresh_all()
         self.status.flash(f"Opened {os.path.basename(path)}")
         return True

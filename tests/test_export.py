@@ -57,3 +57,30 @@ class ExportTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(HAVE_PIL, "Pillow is not installed")
+class BandedRenderTests(unittest.TestCase):
+    def test_banded_render_matches_single_pass_render(self):
+        import random
+        from PIL import ImageChops, ImageStat
+        from shapeify import export
+        from shapeify.core import Shape, shape_in_box
+        rng = random.Random(3)
+        shapes = []
+        for i in range(120):
+            x, y = rng.random() * 500, rng.random() * 400
+            kind = rng.choice(["rectangle", "oval", "triangle", "polygon"])
+            shapes.append(Shape(i, kind, shape_in_box(kind, x, y, x + rng.random() * 90, y + rng.random() * 90),
+                                fill="#%06x" % rng.randrange(1 << 24),
+                                outline="#000000" if i % 2 else "", stroke_width=rng.choice([1, 3, 9])))
+        banded = export.render(shapes, (600, 500))
+        old_band, export.BAND = export.BAND, 10 ** 9
+        try:
+            single = export.render(shapes, (600, 500))
+        finally:
+            export.BAND = old_band
+        self.assertEqual(banded.size, single.size)
+        diff = ImageChops.difference(banded.convert("RGB"), single.convert("RGB"))
+        # identical except for sub-pixel rounding of wide round joins at band edges
+        self.assertLess(max(ImageStat.Stat(diff).mean), 0.05)

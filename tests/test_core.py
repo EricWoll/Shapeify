@@ -145,12 +145,33 @@ class DocumentTests(unittest.TestCase):
         self.doc.set_stroke_width(s.id, 6)
         self.doc.set_visible(s.id, False)        # already hidden: no event
         self.assertEqual(self.kinds()[n:], [UPDATED] * 4)
+        s = self.doc.get(s.id)
         self.assertEqual((s.name, s.visible, s.locked, s.stroke_width), ("Sun", False, True, 6.0))
+
+    def test_snapshots_share_unchanged_shapes_and_never_see_later_edits(self):
+        a = self.doc.add_box("rectangle", (0, 0, 10, 10))
+        b = self.doc.add_box("oval", (20, 20, 30, 30))
+        before = self.doc.get(a.id)
+        self.doc.checkpoint("Move")
+        self.doc.move(b.id, 5, 5)
+        self.assertIs(self.doc.get(a.id), before)          # untouched shape is shared
+        self.assertEqual(self.doc.get(b.id).coords, [25, 25, 35, 35])
+        self.doc.undo()
+        self.assertEqual(self.doc.get(b.id).coords, [20, 20, 30, 30])
+        self.doc.redo()
+        self.assertEqual(self.doc.get(b.id).coords, [25, 25, 35, 35])
+
+    def test_many_layers_stay_fast(self):
+        import time
+        start = time.perf_counter()
+        for i in range(2000):
+            self.doc.add_box("rectangle", (i, i, i + 5, i + 5))
+        self.assertLess(time.perf_counter() - start, 3.0)
 
     def test_set_bounds(self):
         s = self.doc.add_box("rectangle", (0, 0, 100, 50))
         self.doc.set_bounds(s.id, 10, 20, 200, 100)
-        self.assertEqual(s.bbox(), (10, 20, 210, 120))
+        self.assertEqual(self.doc.get(s.id).bbox(), (10, 20, 210, 120))
         self.doc.undo()
         self.assertEqual(self.doc.get(s.id).bbox(), (0, 0, 100, 50))
 
@@ -369,7 +390,7 @@ class EditorTests(unittest.TestCase):
         self.ed.drag(60, 55)
         self.ed.drag(80, 70)
         self.ed.release(80, 70)
-        self.assertEqual(s.coords, [30, 20, 130, 120])
+        self.assertEqual(self.doc.get(s.id).coords, [30, 20, 130, 120])
         self.assertEqual(self.doc.history()[0][-1], "Move")
         self.doc.undo()
         self.assertEqual(self.doc.get(s.id).coords, [0, 0, 100, 100])
@@ -380,7 +401,7 @@ class EditorTests(unittest.TestCase):
         self.ed.press(100, 100, TARGET_HANDLE, 2)
         self.ed.drag(150, 120)
         self.ed.release(150, 120)
-        self.assertEqual(s.coords, [0, 0, 150, 120])
+        self.assertEqual(self.doc.get(s.id).coords, [0, 0, 150, 120])
         self.assertEqual(self.doc.history()[0][-1], "Resize")
         self.doc.undo()
         self.assertEqual(self.doc.get(s.id).coords, [0, 0, 100, 100])
@@ -481,7 +502,7 @@ class EditorTests(unittest.TestCase):
             self.doc.select(s.id)
             self.ed.set_selected_bounds(100, 100, 100, 60)
             self.ed.align_selected(mode)
-            self.assertEqual(s.bbox()[:2], (x, y), mode)
+            self.assertEqual(self.doc.get(s.id).bbox()[:2], (x, y), mode)
         self.assertEqual(self.doc.history()[0][-1], "Align bottom")
         with self.assertRaises(ValueError):
             self.ed.align_selected("middle")

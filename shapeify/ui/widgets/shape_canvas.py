@@ -286,10 +286,22 @@ class ShapeCanvas(tk.Canvas):
         self.set_zoom(1.0)
 
     def pan_by(self, dx: float, dy: float) -> None:
+        """Scroll the view. Items are shifted in one Tk call, instead of
+        recomputing every shape's coordinates (that is only needed on zoom)."""
+        if dx == 0 and dy == 0:
+            return
         self._ox += dx
         self._oy += dy
         self._auto_fit = False
-        self._apply_view()
+        self.move("all", dx, dy)
+        self._draw_grid(*self._paper_box())
+        self._center_hint()
+        self._raise_overlay()
+        self.on_view_change()
+
+    def _paper_box(self):
+        aw, ah = self._art
+        return (*self.to_view(0, 0), *self.to_view(aw, ah))
 
     # -- shapes ------------------------------------------------------------------
     def draw(self, shape_id: int, kind: str, coords: Iterable[float], fill: str, outline: str,
