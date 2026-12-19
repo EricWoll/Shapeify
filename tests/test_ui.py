@@ -218,8 +218,16 @@ class AppTest(unittest.TestCase):
 
     def test_start_screen_cancel_keeps_default(self):
         with mock.patch.object(dialogs, "ask_start", lambda *a, **k: None):
-            self.app.show_start_screen()
+            self.assertTrue(self.app.show_start_screen())          # closing later: no change
+            self.assertFalse(self.app.show_start_screen(startup=True))  # closing at launch: quit
         self.assertEqual(self.d.size, (1280, 720))
+
+    def test_startup_keeps_asking_until_a_file_opens(self):
+        answers = iter([("open", "/does/not/exist.shapeify"), ("new", (640, 480))])
+        with mock.patch.object(dialogs, "ask_start", lambda *a, **k: next(answers)), \
+                mock.patch.object(dialogs, "show_error"):
+            self.assertTrue(self.app.show_start_screen(startup=True))
+        self.assertEqual(self.d.size, (640, 480))
 
     def test_recent_list_order_and_missing_files(self):
         from shapeify import recent

@@ -8,8 +8,14 @@ def main(argv=None) -> None:
     app = ShapeifyApp()
     if args:                                   # python -m shapeify drawing.shapeify
         app.open_path(args[0])
-    else:                                      # Photoshop-style start screen
-        app.root.after(150, app.show_start_screen)
+    else:
+        # Only the start screen is visible at first; the editor appears once a
+        # drawing has been created or opened. Closing the start screen quits.
+        app.root.withdraw()
+        if not app.show_start_screen(startup=True):
+            app.root.destroy()
+            return
+        app.root.deiconify()
     app.run()
 
 

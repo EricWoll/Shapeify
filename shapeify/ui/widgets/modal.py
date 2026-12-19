@@ -21,12 +21,16 @@ class ModalDialog(ctk.CTkToplevel):
         super().__init__(parent, fg_color=theme.color("panel"))
         self.title(title)
         self.resizable(False, False)
-        self.transient(parent)
         self.result = None
         self._parent = parent
         parent.update_idletasks()
-        x = parent.winfo_rootx() + max(0, (parent.winfo_width() - width) // 2)
-        y = parent.winfo_rooty() + max(0, (parent.winfo_height() - height) // 3)
+        if parent.winfo_viewable():
+            self.transient(parent)
+            x = parent.winfo_rootx() + max(0, (parent.winfo_width() - width) // 2)
+            y = parent.winfo_rooty() + max(0, (parent.winfo_height() - height) // 3)
+        else:                       # parent hidden (start screen at launch): centre on the screen
+            x = max(0, (self.winfo_screenwidth() - width) // 2)
+            y = max(0, (self.winfo_screenheight() - height) // 3)
         self.geometry(f"{width}x{height}+{x}+{y}")
         self.protocol("WM_DELETE_WINDOW", self.cancel)
         self.bind("<Escape>", lambda _e: self.cancel())
@@ -286,7 +290,7 @@ class StartDialog(ModalDialog):
                           font=small, command=lambda p=path: self.finish(("open", p))).pack(fill="x")
         ctk.CTkButton(self, text="Start with an empty canvas", fg_color="transparent", width=0,
                       hover_color=theme.color("hover"), text_color=muted, font=small,
-                      command=self.cancel).grid(row=1, column=0, columnspan=3, pady=(0, 14))
+                      command=lambda: self.finish(("new", tuple(size)))).grid(row=1, column=0, columnspan=3, pady=(0, 14))
 
     def _on_preset(self, name: str) -> None:
         for label, w, h in PRESETS:

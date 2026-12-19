@@ -601,26 +601,33 @@ class ShapeifyApp:
         self.path = None
         self._refresh_all()
 
-    def show_start_screen(self) -> None:
-        """Start screen: new document, open a file or a recent one. Closing it
-        keeps the empty default canvas."""
-        if self.document.shapes or self.document.modified:
-            return
-        choice = dialogs.ask_start(self.root, recent.load(), self.document.size)
-        if choice is None:
-            return
-        kind, value = choice
-        if kind == "new":
-            if tuple(value) != tuple(self.document.size):
-                self.editor.new_drawing(value)
-                self.canvas.fit()
-                self._refresh_all()
-        elif value:
-            self.open_path(value)
-        else:
-            path = dialogs.ask_open_path(self.root)
-            if path:
-                self.open_path(path)
+    def show_start_screen(self, startup: bool = False) -> bool:
+        """Start screen: new document, open a file or open a recent one.
+
+        Returns True when a drawing was chosen/created (or, when not at
+        startup, nothing needed doing). At startup the editor window is hidden
+        until this returns True; closing the start screen then returns False
+        and the caller quits. Later (File > Start Screen) closing it just
+        leaves the current drawing alone.
+        """
+        if not startup and (self.document.shapes or self.document.modified):
+            return True
+        while True:
+            choice = dialogs.ask_start(self.root, recent.load(), self.document.size)
+            if choice is None:
+                return not startup
+            kind, value = choice
+            if kind == "new":
+                if tuple(value) != tuple(self.document.size):
+                    self.editor.new_drawing(value)
+                    self.canvas.fit()
+                    self._refresh_all()
+                return True
+            path = value or dialogs.ask_open_path(self.root)
+            if path and self.open_path(path):
+                return True
+            if not startup:
+                return True              # failed/cancelled open: stay where we were
 
     def open(self) -> None:
         if not self._confirm_discard():

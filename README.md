@@ -9,7 +9,7 @@ Pillow. Dark by default, with a light option (View > Light Interface).
     pip install -r requirements.txt     # customtkinter + pillow
     python main.py                      # or: python -m shapeify [file]
 
-On launch a start screen offers a new canvas (presets or custom size), Open, and
+On launch only a start screen is shown (closing it quits); it offers a new canvas (presets or custom size), Open, and
 recent files (also File > Start Screen). Pass a file to skip it:
 `python -m shapeify drawing.shapeify`.
 
